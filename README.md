@@ -7,6 +7,8 @@ Telegram 机器人「烟酒商城（小程序）」用的静态网页，托管�
 - `site/overrides.json`（shop-admin-v1）— 老板在机器人「🛠 商品管理」里对香烟/酒水做的改动的**公开副本**：只有商品码、下架列表、改后价格、排序和版本号（无任何人员/订单信息）。页面打开时读取并套用（下架的不显示、改价的显示新价、按老板的顺序）。正本在机器人私有库，由机器人运维导出后上传，或开启自动发布后由机器人写入。
 - `site/admin.html` / `admin.js` / `admin.css`（shop-admin-v1）— 老板专用的管理页。页面本身公开但只读，**只有从机器人里老板专属的底部键盘打开才能「保存」**，保存内容交给机器人，机器人只接受老板本人的保存。
 - `tools/check_overrides.py`（shop-admin-v1）— 校验 overrides.json 格式（工作流每次都跑）。
+- `site/contacts.json`（miniapp-cs-follow-v1）— 老板在机器人「✏️ 改联系方式」里设置的**客服公开副本**：只有版本号 `rev` 和每位客服的称呼、图标（👩/👨）、Telegram **公开用户名**（Kimi 2026-12-01 02:22 同意公开）；不含合作联系、订单、收款、库存。由机器人保存客服后自动写入（约 2–5 分钟页面生效）。页面打开时读取、开着时每分钟和回到前台时再读：有效则按它显示客服、跳转对应客服，提交时带上 `cr`（版本）/`cu`（用户名），机器人按用户名认人；所选客服已不在名单里时订单归第一位客服。文件缺失或格式不对 = 用 catalog.json 里的客服（旧行为）。注意：公开仓库的提交历史永久保留，发布过的客服用户名删掉文件后仍在历史里。
+- `tools/check_contacts.py`（miniapp-cs-follow-v1）— 校验 contacts.json 格式（工作流每次都跑，单独一步、失败不挡价格发布；文件缺失视为通过）。`build_catalog.py` 生成 catalog.json 时客服也以 contacts.json 为准（无效则用 `CS`）。
 - `tools/build_catalog.py` — 从 h1hcs.com 公开商城（吉隆坡仓）抓商品，用与机器人**同一份**代码分类、生成商品码，导出 catalog.json（名称、单位、规格、价格、原价、图片地址；无库存）。只有商品数据变化才改写文件；抓取失败或商品数骤减 50% 以上时保留旧文件。
 - `tools/catalog_view.py` — （v4）页面显示顺序：香烟 / 酒水（白酒→洋酒→葡萄酒→啤酒→其他）/ 重振雄风 / 槟榔 在前，同品牌放一起、价格从高到低（v4.1 起：香烟保持与华润万家商城完全相同的顺序，`catalog_view.MALL_ORDER`）；「X（整箱）」并进单件「X」的详情里加购（两者商品码不变）。只重排 items 并加 `view`，`build_catalog.py` 的 `VIEW = False` 即回退。
 - `tools/vendor/` — 与机器人相同的模块：`shop_cart.py`（逐字节相同）、`shop_miniapp.py`、`catalog_live.py`（唯一差别：`AGENT` 改为运行时从密钥读取）。见 `VENDOR_SHA256.txt`。
@@ -27,4 +29,5 @@ Telegram 机器人「烟酒商城（小程序）」用的静态网页，托管�
 ## 注意
 - 公开仓库 60 天无活动会停用定时任务；价格变化会自动提交，另外 30 天无提交时写一次 `.github/keepalive`。
 - 定时任务可能延迟几分钟；价格以机器人确认页为准。
-- 不要往仓库里放 token、用户 ID、订单/会员数据、客服私人信息。
+- 不要往仓库里放 token、用户 ID、订单/会员数据、客服私人信息。（客服公开用户名除外，仅限 contacts.json / catalog.json 的 `cs`。）
+- 回滚 contacts.json：删除 `site/contacts.json` 并提交 → 页面回到 catalog.json 的客服；机器人侧同时关闭自动发布（否则下次保存会重新写入）。

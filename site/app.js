@@ -44,6 +44,28 @@
   }
   function csUser(i) { var c = S.data.cs[i] || {}; return /^[A-Za-z0-9_]{5,32}$/.test(c.user || "") ? c.user : ""; }
 
+  /* ---------- miniapp-cs-follow-v1 (Kimi 12-01 02:22): 客服 from contacts.json (published by the bot) ----------
+     A valid contacts.json replaces catalog.json "cs" (shown 客服 + the pre-filled jump) and its rev goes to the bot as "cr"
+     with the chosen username as "cu": the bot keeps that 客服 while he/she is still on its list, otherwise the order goes
+     to its first 客服. Missing / invalid contacts.json = catalog.json "cs" exactly as before (no cr / cu sent).
+     An open page re-reads contacts.json every minute and when it comes back to the foreground (refreshContacts). */
+  var CT_USER = /^[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]$/, CT_NAME_BAD = /[<>&@\/\\\s`*_\[\]()~|#]|https?:|t\.me/i;
+  function applyContacts(data, ct) {
+    if (!ct || typeof ct !== "object" || ct.v !== 1 || !Number.isInteger(ct.rev) || ct.rev < 0 || !Array.isArray(ct.cs)) return false;
+    if (ct.cs.length < 1 || ct.cs.length > 3) return false;
+    var seen = {}, out = [];
+    for (var i = 0; i < ct.cs.length; i++) {
+      var c = ct.cs[i] || {}, u = typeof c.user === "string" ? c.user : "", n = typeof c.name === "string" ? c.name : "";
+      if (!CT_USER.test(u) || /bot$/i.test(u) || seen[u.toLowerCase()]) return false;
+      var nl = Array.from(n).length;          // code points, like the bot / check_contacts.py
+      if (nl < 1 || nl > 10 || CT_NAME_BAD.test(n) || /[\u0000-\u001f]/.test(n)) return false;
+      if (c.icon !== "👩" && c.icon !== "👨") return false;
+      seen[u.toLowerCase()] = 1; out.push({name: n, icon: c.icon, user: u});
+    }
+    data.cs = out; data.cr = ct.rev;
+    return true;
+  }
+
   /* ---------- shop-admin-v1: owner overrides (香烟 / 酒水 only) ---------- */
   var MANAGED = {cig: 1, baijiu: 1, spirits: 1, wine: 1, beer: 1, drink: 1};
   function applyOverrides(data, ov) {
@@ -117,7 +139,7 @@
     return "约 RM" + money(Math.round(pk.p / +m[1] * 100) / 100) + "/" + m[2].replace(/^小/, "");
   }
 
-  function save() { try { localStorage.setItem(LS, JSON.stringify({c: S.cart, city: S.city, cs: S.cs, note: S.note, addr: S.addr, ph: S.ph, pay: S.pay})); } catch (e) {} }
+  function save() { try { localStorage.setItem(LS, JSON.stringify({c: S.cart, city: S.city, cs: S.cs, cr: S.data.cr, note: S.note, addr: S.addr, ph: S.ph, pay: S.pay})); } catch (e) {} }
   function load() {
     try {
       var o = JSON.parse(localStorage.getItem(LS) || "{}");
@@ -125,7 +147,7 @@
         var q = o.c[k]; if (S.byKey[k] && Number.isInteger(q) && q > 0) S.cart[k] = Math.min(q, S.data.limits.qty);
       });
       if (o.city === "KL" || o.city === "JB") S.city = o.city;
-      if (Number.isInteger(o.cs) && o.cs >= 0 && o.cs < S.data.cs.length) S.cs = o.cs;
+      if (Number.isInteger(o.cs) && o.cs >= 0 && o.cs < S.data.cs.length && o.cr === S.data.cr) S.cs = o.cs;   // 客服 list changed -> choose again
       if (typeof o.note === "string") S.note = o.note.slice(0, S.data.limits.note);
       if (typeof o.addr === "string") S.addr = one(o.addr).slice(0, ADDR_MAX);
       if (typeof o.ph === "string") S.ph = o.ph.slice(0, 23);
@@ -515,6 +537,7 @@
   function payload(jump) {
     var d = {v: 2, items: lines().map(function (k) { return [k, S.cart[k], S.byKey[k].p]; }), cs: S.cs, city: S.city,
              note: S.note.trim(), pc: S.pc, j: !!jump};
+    if (Number.isInteger(S.data.cr)) { d.cr = S.data.cr; d.cu = csUser(S.cs); }     // miniapp-cs-follow-v1
     if (S.opts.location && (S.loc || S.addr.trim())) d.addr = {t: S.addr.trim(), lat: S.loc ? S.loc.lat : null, lng: S.loc ? S.loc.lng : null, acc: S.loc ? S.loc.acc : null};
     if (S.opts.phone && S.ph.trim()) d.ph = S.ph.trim();
     if (S.opts.pay && S.pay) d.pay = S.pay;
@@ -594,6 +617,10 @@
     S.gotLoc = gotLoc; S.openSheet = openSheet; S.summary = summary; S.payload = payload; S.submit = submit; S.hasAddr = hasAddr;
     S.fxInfo = fxInfo; S.fetchFx = fetchFx; S.fxCache = fxCache;
     fetchFx();
+    S.refreshContacts = refreshContacts;    // miniapp-cs-follow-v1
+    setInterval(refreshContacts, 60000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshContacts(); });
+    if (tg) { try { tg.onEvent("activated", refreshContacts); } catch (e) {} }
     window.__shop = S;   // for the offline demo / screenshots
   }
 
@@ -603,9 +630,28 @@
   var bust = function (u, n) { return u + (u.indexOf("?") < 0 ? "?t=" : "&t=") + Math.floor(Date.now() / n); };
   // shop-admin-v1: overrides.json is optional (missing / broken = no overrides); fetched every minute-bucket, no-cache
   var ovp = fetch(bust(osrc, 60000), {cache: "no-cache"}).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+  // miniapp-cs-follow-v1: contacts.json is optional too (missing / broken = catalog.json "cs"), same minute bucket
+  var csrc = (document.querySelector("meta[name=contacts]") || {}).content || "contacts.json";
+  function getContacts() { return fetch(bust(csrc, 60000), {cache: "no-cache"}).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }); }
+  var ctp = getContacts();
+  // an already-open page follows a newly published 客服 list (Telegram keeps Mini Apps alive in the background)
+  function refreshContacts() {
+    if (!S.data) return Promise.resolve(false);
+    return getContacts().then(function (ct) {
+      var t = {};
+      if (!S.data || !applyContacts(t, ct) || t.cr === S.data.cr) return false;
+      var old = (csUser(S.cs) || "").toLowerCase(), k = -1;
+      S.data.cs = t.cs; S.data.cr = t.cr;
+      t.cs.forEach(function (c, i) { if (old && c.user.toLowerCase() === old) k = i; });
+      S.cs = t.cs.length === 1 ? 0 : (k >= 0 ? k : null);          // one 客服: always selected (no chooser is shown)
+      if (S.cs === null && old) toast("客服有变动，请重新选择为你服务的客服");
+      try { if (S.render) S.render(); } catch (e) {}
+      return true;
+    }).catch(function () { return false; });
+  }
   fetch(bust(src, 300000), {cache: "no-cache"})
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(function (d) { if (!d || d.v !== 1 || !Array.isArray(d.items)) throw new Error("bad");
-      return ovp.then(function (ov) { try { applyOverrides(d, ov); } catch (e) {} boot(d); }); })
+      return Promise.all([ovp, ctp]).then(function (r) { try { applyOverrides(d, r[0]); } catch (e) {} try { applyContacts(d, r[1]); } catch (e) {} boot(d); }); })
     .catch(function () { err("商品目录加载失败，请稍后重试，或回到机器人点「👩‍💼 客服」直接下单。"); });
 })();

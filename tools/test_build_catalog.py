@@ -2,6 +2,9 @@
 import json, os, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import build_catalog as B
+# miniapp-cs-follow-v1: the bot rewrites site/contacts.json whenever the owner changes 客服, so NO test may depend on the
+# repo's copy. Every build here ignores it unless a test passes contacts= explicitly (TContacts).
+B.CONTACTS = os.path.join(tempfile.mkdtemp(prefix="nocontacts"), "contacts.json")
 
 AG = "agent_" + "0" * 8 + "-fake"      # fictional, not hex-only so the secret scan rule stays meaningful
 
@@ -359,6 +362,70 @@ class TestOverridesV1(unittest.TestCase):
         self.assertIn("python tools/check_overrides.py", y)
         self.assertIn('if [ "${{ github.event_name }}" != "schedule" ]; then deploy=true; fi', y)    # push still deploys
 
+
+
+class TContacts(unittest.TestCase):
+    """miniapp-cs-follow-v1: site/contacts.json (published by the bot) -> catalog cs; invalid / missing -> CS."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.out = os.path.join(self.d, "catalog.json"); self.ct = os.path.join(self.d, "contacts.json")
+
+    def put(self, doc):
+        open(self.ct, "w", encoding="utf-8").write(doc if isinstance(doc, str) else json.dumps(doc, ensure_ascii=False))
+
+    def build(self):
+        g, _ = fake_store(PRODUCTS)
+        self.assertEqual(B.build(get_json=g, out=self.out, agent=AG, sleep=lambda s: None, contacts=self.ct), 0)
+        return json.load(open(self.out, encoding="utf-8"))
+
+    # (no test reads the repo's site/contacts.json: the bot rewrites it; it is checked only by the separate, non-blocking
+    #  `python tools/check_contacts.py` workflow step. Red lines are enforced on the bot side by a field whitelist.)
+
+    def test_default_build_ignores_repo_contacts(self):
+        self.assertTrue(B.CONTACTS.endswith("contacts.json") and "nocontacts" in B.CONTACTS)
+        g, _ = fake_store(PRODUCTS)
+        self.assertEqual(B.build(get_json=g, out=self.out, agent=AG, sleep=lambda s: None), 0)
+        self.assertEqual(json.load(open(self.out, encoding="utf-8"))["cs"], B.CS)
+
+    def test_name_length_counts_code_points(self):
+        import check_contacts as C
+        ok = {"v": 1, "rev": 1, "cs": [{"name": "小" * 10, "icon": "👩", "user": "abcde"}]}
+        self.assertIsNone(C.check(ok))
+        self.assertEqual(C.check({"v": 1, "rev": 1, "cs": [{"name": "小" * 11, "icon": "👩", "user": "abcde"}]}), "name")
+        for bad in ("xiaomei_", "_xiaomei", "1abcde"):
+            self.assertEqual(C.check({"v": 1, "rev": 1, "cs": [{"name": "a", "icon": "👩", "user": bad}]}), "user", bad)
+        for bad in ("小_美", "小美(早班)", "小#美", "a b"):
+            self.assertEqual(C.check({"v": 1, "rev": 1, "cs": [{"name": bad, "icon": "👩", "user": "abcde"}]}), "name", bad)
+
+    def test_contacts_win_over_static_cs(self):
+        self.put({"v": 1, "rev": 3, "cs": [{"name": "小美", "icon": "👩", "user": "xiaomei_cs01"},
+                                         {"name": "小东", "icon": "👨", "user": "xiaodong_cs"}]})
+        self.assertEqual(self.build()["cs"], [{"name": "小美", "icon": "👩", "user": "xiaomei_cs01"},
+                                              {"name": "小东", "icon": "👨", "user": "xiaodong_cs"}])
+
+    def test_page_version_bumped(self):
+        # (the workflow line `python tools/check_contacts.py` is added in a SEPARATE, later commit; not asserted here so the
+        #  first page commit is green on its own)
+        h = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "index.html"), encoding="utf-8").read()
+        self.assertIn("app.js?v=14", h)
+
+    def test_invalid_or_missing_falls_back(self):
+        import check_contacts as C
+        bad = [{"v": 1, "rev": 1, "cs": []}, {"v": 1, "rev": -1, "cs": [{"name": "a", "icon": "👩", "user": "abcde"}]},
+               {"v": 1, "rev": 1, "cs": [{"name": "<b>", "icon": "👩", "user": "abcde"}]},
+               {"v": 1, "rev": 1, "cs": [{"name": "a", "icon": "😀", "user": "abcde"}]},
+               {"v": 1, "rev": 1, "cs": [{"name": "a", "icon": "👩", "user": "ab"}]},
+               {"v": 1, "rev": 1, "cs": [{"name": "a", "icon": "👩", "user": "h1hcsbot"}]},
+               {"v": 1, "rev": 1, "cs": [{"name": "a", "icon": "👩", "user": "abcde", "phone": "1"}]},
+               {"v": 1, "rev": 1, "coop": "hycs7", "cs": [{"name": "a", "icon": "👩", "user": "abcde"}]},
+               {"v": 1, "rev": 1, "cs": [{"name": "a", "icon": "👩", "user": "abcde"}, {"name": "b", "icon": "👩", "user": "ABCDE"}]}]
+        for doc in bad:
+            self.assertIsNotNone(C.check(doc), doc)
+            self.put(doc); self.assertEqual(self.build()["cs"], [{"name": "小玉", "icon": "👩", "user": "Zgcs1211"}], doc)
+            os.remove(self.out)
+        self.put("{not json"); self.assertEqual(self.build()["cs"][0]["user"], "Zgcs1211"); os.remove(self.out)
+        os.remove(self.ct); self.assertEqual(self.build()["cs"][0]["user"], "Zgcs1211")
+        self.assertEqual(C.main(self.ct), 0)                                   # missing = ok
+        self.put("[]"); self.assertEqual(C.main(self.ct), 1)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "vendor"))
 import catalog_live, shop_cart, shop_miniapp
 import catalog_view
+import check_contacts
 
 OUT = os.path.join(os.path.dirname(HERE), "site", "catalog.json")
 # same order as the bot's 客服 list (index 0 / 1 / 2). "user" = the PUBLIC usernames the bot already shows in its 客服 buttons;
@@ -22,6 +23,10 @@ CS_ALL = [{"name": "阿霞", "icon": "👩", "user": "hycs1313"}, {"name": "阿�
 # restoring the previous bot.py). With ONE 客服 left the page shows no 「选择客服」 and every order goes to 小玉 (list index 0).
 CS_DROP = ["hycs1313", "zycs7"]
 CS = [c for c in CS_ALL if c["user"] not in CS_DROP]
+# miniapp-cs-follow-v1 (Kimi 12-01 02:22): site/contacts.json (published by the bot whenever the owner changes 客服) wins
+# over CS above; missing / invalid -> CS. The page itself also reads contacts.json every minute (app.js), so a change shows
+# without waiting for the hourly build. Rollback = delete site/contacts.json and push.
+CONTACTS = os.path.join(os.path.dirname(HERE), "site", "contacts.json")
 # Page switches (shop-miniapp-v3). Rollback = set to False and push: the next build changes catalog.json and redeploys.
 #   location: 📍 定位 + manual address   phone: 📱 requestContact + manual phone   jump: open the 客服 chat pre-filled on submit
 #   geocode: reverse geocoding of the coordinates via geocode_url. OFF: the public OSM Nominatim API may only be used after
@@ -51,7 +56,7 @@ def _clean(msg, agent):
     return re.sub(r"agent_[0-9A-Za-z-]+", "***", msg)[:200]
 
 
-def build(get_json=None, out=OUT, agent=None, sleep=None):
+def build(get_json=None, out=OUT, agent=None, sleep=None, contacts=None):
     agent = (agent if agent is not None else os.environ.get("STOREFRONT_AGENT", "")).strip()
     if not re.fullmatch(r"agent_[0-9A-Za-z-]{6,80}", agent):
         print("STOREFRONT_AGENT is not set (GitHub secret)"); return 2
@@ -80,7 +85,8 @@ def build(get_json=None, out=OUT, agent=None, sleep=None):
             x = dict(x); x["wh"] = wh; rows.append(x)
     items, by_cat = shop_cart.build_items(rows, goods=GOODS, blacklist=CAT_BLACKLIST)
     upd = (data.get("wh_updated") or {}).get("KL") or data.get("updated_at") or ""
-    doc = shop_miniapp.export_catalog(items, by_cat, upd if isinstance(upd, str) else "", CS, opts=OPTS, cs_user=bool(OPTS.get("jump")))
+    cs_list = check_contacts.load_cs(CONTACTS if contacts is None else contacts) or CS
+    doc = shop_miniapp.export_catalog(items, by_cat, upd if isinstance(upd, str) else "", cs_list, opts=OPTS, cs_user=bool(OPTS.get("jump")))
     for it in doc["items"]:
         if set(it) != ITEM_KEYS:
             print("unexpected item fields"); return 1
