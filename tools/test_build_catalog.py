@@ -406,7 +406,7 @@ class TContacts(unittest.TestCase):
         # (the workflow line `python tools/check_contacts.py` is added in a SEPARATE, later commit; not asserted here so the
         #  first page commit is green on its own)
         h = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "index.html"), encoding="utf-8").read()
-        self.assertIn("app.js?v=14", h)
+        self.assertIn("app.js?v=15", h)
 
     def test_invalid_or_missing_falls_back(self):
         import check_contacts as C

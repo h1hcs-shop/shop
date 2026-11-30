@@ -484,15 +484,42 @@
     $("ph-box").hidden = !S.opts.phone;   // v4 (Kimi 04:13): typed only, optional; the Telegram-number button is gone
     if (document.activeElement !== $("ph")) $("ph").value = S.ph;
   }
-  // v4 / v4.1: who the customer is, for the pre-filled 客服 text when no phone is given. Only a menu / inline launch has the
-  // (signed) user in initDataUnsafe; a keyboard launch has none -- there the message itself comes from the customer.
+  // order-text-v2 (Kimi 12-01 05:00 / 05:09): who the customer is, for the 🤴客户 line of the pre-filled 客服 text: Telegram
+  // name (first_name + last_name) and, when set, @username, e.g. "Ali Tan @ali_kl". Sources, in order:
+  //   1. tg.initDataUnsafe.user -- menu / inline launches only;
+  //   2. h1n / h1u that the bot puts in the URL FRAGMENT of THIS user's private 「🛍 下单入口」 keyboard button (a keyboard
+  //      launch has no initData). Telegram appends its own params to that fragment with "&"; read via
+  //      Telegram.WebView.initParams, else parsed from location.hash. An old bot / old keyboard has no fragment -> skipped.
+  //   3. nothing -> "" -> the caller writes 「就是发这条消息的我」.
+  // Plain text only (the link is built with encodeURIComponent; a pre-filled draft parses no HTML / Markdown). Control,
+  // zero-width (except ZWJ, used inside emoji), bidi-override and blank-looking (Hangul filler, braille blank) characters are
+  // removed; the name is capped at 40 code points (never splits a surrogate pair); never the numeric id / a tg:// link.
+  var LONE_SURR = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+  var NAME_JUNK = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u034f\u115f\u1160\u2800\u3164\uffa0]/g;
+  function hashUser() {      // {first_name, username} from the keyboard URL fragment, or null
+    var p = null;
+    try { var ip = window.Telegram && window.Telegram.WebView && window.Telegram.WebView.initParams; if (ip && typeof ip === "object") p = ip; } catch (e) {}
+    if (!p || (typeof p.h1n !== "string" && typeof p.h1u !== "string")) {
+      p = {};
+      try {
+        String(location.hash || "").replace(/^#/, "").split(/[&?#]/).forEach(function (kv) {
+          var i = kv.indexOf("="), k = i < 0 ? kv : kv.slice(0, i);
+          if (i < 0 || (k !== "h1n" && k !== "h1u")) return;
+          try { p[k] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, "%20")); } catch (e) {}
+        });
+      } catch (e) {}
+    }
+    var n = typeof p.h1n === "string" ? p.h1n.slice(0, 400).replace(LONE_SURR, "$1") : "", u = typeof p.h1u === "string" ? p.h1u : "";
+    return n || u ? {first_name: n, username: u} : null;
+  }
   function who() {
     var u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-    if (!u || typeof u.id !== "number" || !isFinite(u.id)) return "";
-    if (/^[A-Za-z0-9_]{5,32}$/.test(u.username || "")) return "@" + u.username;
-    // v4.1 (Kimi 04:51): no @username -> only the Telegram name (first_name + last_name), no id link
-    var nm = one([u.first_name, u.last_name].filter(function (x) { return typeof x === "string" && x; }).join(" ")).trim().slice(0, 40);
-    return nm || "（Telegram 未设名字）";
+    if (!u || typeof u !== "object") u = hashUser();
+    if (!u) return "";
+    var raw = [u.first_name, u.last_name].filter(function (x) { return typeof x === "string" && x; }).join(" ");
+    var nm = Array.from(one(raw).replace(NAME_JUNK, "").trim()).slice(0, 40).join("").trim();
+    var at = typeof u.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(u.username) ? "@" + u.username : "";
+    return nm && at ? nm + " " + at : nm || at;
   }
 
   function renderPay() {
@@ -543,18 +570,37 @@
     if (S.opts.pay && S.pay) d.pay = S.pay;
     return JSON.stringify(d);
   }
-  function summary() {     // the text pre-filled into the 客服 chat (the user presses 发送 themselves)
+  // order-text-v2 (Kimi 12-01 04:56): the text pre-filled into the 客服 chat (the customer presses 发送 themselves), in the
+  // layout Kimi wrote. City / 客服 / items / total / address / phone / customer / payment stay dynamic. No order-number note
+  // and no 运费 line any more; money() never adds thousands separators; no 收款 account, no stock, plain Unicode emoji only.
+  function summary() {
     var cs = S.data.cs[S.cs] || {}, city = (S.data.cities.filter(function (c) { return c.id === S.city; })[0] || {}).name || S.city, t = totals();
-    var L = [KB_LAUNCH ? "商城订单（订单号见机器人消息，价格以机器人订单为准）" : "商城订单（从菜单打开提交，价格以客服确认为准）", "城市：" + city + " · 客服：" + (cs.name || "")];
-    lines().forEach(function (k, i) { var it = S.byKey[k]; L.push((i + 1) + ". " + it.n + " × " + S.cart[k] + it.u + (it.p == null ? "" : " ≈ RM " + money(it.p * S.cart[k]))); });
-    L.push("商品合计约：RM " + money(t.sub) + " · 运费待确认");
-    if (S.opts.location && S.addr.trim()) L.push("地址：" + S.addr.trim());
-    if (S.opts.location && S.loc) L.push("定位：" + mapLink(S.loc));
-    if (S.opts.phone && S.ph.trim()) L.push("电话：" + S.ph.trim());
-    else L.push("电话：未填 · 客户：" + (who() || "就是发这条消息的我，请直接在这里联系我"));
-    if (S.opts.pay && S.pay) L.push("付款：货到付款 · " + payLabel(S.pay));
-    if (S.note.trim()) L.push("备注：" + S.note.trim());
-    var s = L.join("\n"); return s.length > PREFILL_MAX ? s.slice(0, PREFILL_MAX - 1) + "…" : s;
+    var head = ["Telegram ✈️ 商城订单", "", "🌇" + city + " · 💁‍♀️客服：" + (cs.name || ""), "", "   🛍️商品信息"];
+    var items = lines().map(function (k, i) { var it = S.byKey[k]; return "    " + (i + 1) + ". " + it.n + " × " + S.cart[k] + it.u + (it.p == null ? "（价格待确认）" : " ≈ RM " + money(it.p * S.cart[k])); });
+    var all = t.missing && !t.sub ? "价格待确认" : "RM " + money(t.sub) + (t.missing ? "（另有商品价格待确认）" : "");
+    var tail = ["", "💰金额合计：" + all, ""];        // the total always counts EVERY item, even when lines are left out below
+    if (S.opts.location) {       // typed address first, the map link on its own line (Telegram makes it tappable); neither -> 未填
+      var ad = S.addr.trim(), ml = S.loc ? mapLink(S.loc) : "";
+      tail.push("地址：" + (ad || ml || "未填"));
+      if (ad && ml) tail.push(ml);
+      tail.push("");
+    }
+    tail.push("☎️电话：" + (S.opts.phone && S.ph.trim() ? S.ph.trim() : "未填"));
+    tail.push("🤴客户：" + (who() || "就是发这条消息的我"));
+    if (S.opts.pay && S.pay) tail.push("🤳付款：货到付款 · " + payLabel(S.pay));
+    if (S.note.trim()) tail.push("📝备注：" + S.note.trim());
+    // too long for the pre-filled draft: drop item LINES from the end first (address / phone / customer / payment are what the
+    // 客服 needs most, and a menu launch has no sendData copy), then -- only for an absurdly long address / note -- hard-cut.
+    function build(n) {
+      var it = items.slice(0, n);
+      if (n < items.length) it.push("    …另有 " + (items.length - n) + " 项商品（文字过长已省略）");
+      return head.concat(it, tail).join("\n");
+    }
+    var n = items.length, s = build(n);
+    while (s.length > PREFILL_MAX && n > 1) s = build(--n);
+    if (s.length <= PREFILL_MAX) return s;
+    var c = s.slice(0, PREFILL_MAX - 1); if (/[\uD800-\uDBFF]$/.test(c)) c = c.slice(0, -1);   // never split an emoji / surrogate pair
+    return c + "…";
   }
 
   function submit() {
