@@ -4,7 +4,7 @@ import hashlib, json, os, re, sqlite3, threading, time
 from datetime import datetime, timedelta, timezone
 
 TZ = timezone(timedelta(hours=8))
-IMAGE_BASE = "https://h1hcs.com"
+IMAGE_BASE = "https://erp.laimalai.com"   # erp-domain-laimalai-v1: moved from h1hcs.com
 CATS = [("cig", "🚬 香烟"), ("baijiu", "🥃 白酒"), ("beer", "🍺 啤酒"), ("spirits", "🥂 洋酒"),
         ("wine", "🍷 葡萄酒"), ("drink", "🍶 其他酒水"), ("betel", "🌰 槟榔")]
 # Kimi 21:05 / 21:15「是商城里面的所有品，都上」: the Mini App (only) carries EVERY category of the mall's KL storefront.
@@ -130,7 +130,7 @@ def classify(row, goods=False, blacklist=()):
 
 
 def image_url(u):
-    """Only the mall's own images: relative paths are joined to https://h1hcs.com; other hosts are ignored."""
+    """Only the mall's own images: relative paths are joined to https://erp.laimalai.com; other hosts are ignored."""
     if not isinstance(u, str) or not u:
         return None
     if u.startswith("/") and not u.startswith("//"):
@@ -567,7 +567,7 @@ class ImageCache:
             return bytes(buf)
 
     def get_or_convert(self, url):
-        if image_url(url) != url:              # only https://h1hcs.com/... (already normalised)
+        if image_url(url) != url:              # only https://erp.laimalai.com/... (already normalised)
             return None
         p = self.cached(url)
         if p:

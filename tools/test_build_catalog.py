@@ -64,7 +64,7 @@ class T(unittest.TestCase):
                          {"location": True, "phone": True, "jump": True, "pay": True, "geocode": False})
         self.assertTrue(d["opts"]["geocode_url"].startswith("https://"))
         hard = next(i for i in d["items"] if i["n"] == "虚构牌香烟（硬）")
-        self.assertEqual((hard["p"], hard["o"], hard["img"]), (45, 50, "https://h1hcs.com/products/cigarettes/1.webp"))
+        self.assertEqual((hard["p"], hard["o"], hard["img"]), (45, 50, "https://erp.laimalai.com/products/cigarettes/1.webp"))
         self.assertEqual(len(hard["k"]), 10)
         m = os.path.getmtime(self.out)
         rc, _ = self.run_b(); self.assertEqual(rc, 0); self.assertEqual(os.path.getmtime(self.out), m)   # unchanged
@@ -160,7 +160,7 @@ class TGoods(unittest.TestCase):
         self.assertEqual([i["c"] for i in d["items"]], sorted([i["c"] for i in d["items"]], key=gorder.index))
         self.assertEqual([g["id"] for g in d["view"]["groups"]][:4], ["cig", "liquor", "adult", "betel"])
         sh = next(i for i in d["items"] if i["n"] == "虚构洗发水")
-        self.assertEqual((sh["p"], sh["c"], sh["img"]), (15.9, "care", "https://h1hcs.com/products/care/9.webp"))
+        self.assertEqual((sh["p"], sh["c"], sh["img"]), (15.9, "care", "https://erp.laimalai.com/products/care/9.webp"))
         raw = open(self.out, encoding="utf-8").read()
         for w in ("available", "库存", "stock"):
             self.assertNotIn(w, raw)
@@ -406,7 +406,7 @@ class TContacts(unittest.TestCase):
         # (the workflow line `python tools/check_contacts.py` is added in a SEPARATE, later commit; not asserted here so the
         #  first page commit is green on its own)
         h = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "index.html"), encoding="utf-8").read()
-        self.assertIn("app.js?v=15", h)
+        self.assertIn("app.js?v=16", h)   # erp-domain-laimalai-v1: app.js changed (IMG_HOSTS), bumped 15 -> 16
 
     def test_invalid_or_missing_falls_back(self):
         import check_contacts as C
@@ -429,3 +429,88 @@ class TContacts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
+
+
+class TErpDomainLaimalaiV1(unittest.TestCase):
+    """erp-domain-laimalai-v1: the ERP moved from h1hcs.com (API 410) to erp.laimalai.com. The sync reads the new host,
+    exported image URLs point at the new host, the pages accept BOTH hosts during the transition, and a catalog built
+    with new-host image URLs (incl. UUIDs whose last group is all digits) passes secret_scan with 0 findings.
+    FICTIONAL products only; no network."""
+    NEW = "https://erp.laimalai.com"
+    OLD = "https://h1hcs.com"
+    UUID_DIGITS = "fd10eaed-0241-4fab-af5d-" + "0" * 11 + "1"
+    SITE = os.path.join(HERE, "..", "site")
+
+    def read(self, rel):
+        with open(os.path.join(HERE, "..", rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_sync_base_and_image_base_are_new_host(self):
+        import catalog_live, shop_cart
+        self.assertEqual(catalog_live.BASE, self.NEW + "/api/erp")
+        self.assertEqual(shop_cart.IMAGE_BASE, self.NEW)
+        self.assertEqual(shop_cart.image_url("/products/a.webp"), self.NEW + "/products/a.webp")
+        self.assertEqual(shop_cart.image_url("/api/erp?resource=pospalImage&productId=x&w=480"),
+                         self.NEW + "/api/erp?resource=pospalImage&productId=x&w=480")
+        for bad in (self.OLD + "/a.webp", "http://erp.laimalai.com/a.webp", "https://erp.laimalai.com.evil.example/a",
+                    "https://evil.example/a", "//erp.laimalai.com/a"):
+            self.assertIsNone(shop_cart.image_url(bad), bad)
+
+    def test_built_catalog_uses_new_host_and_passes_secret_scan(self):
+        import secret_scan
+        uuid_img = "/api/erp?resource=productImage&productId=pospal_product_%s&w=480&v=1v6t2l" % self.UUID_DIGITS
+        prods = [prod("虚构牌香烟（硬）", "香烟", 4500, img=uuid_img),
+                 prod("虚构洗发水", "个人洗护", 1590, unit="瓶", img="/products/care/9.webp"),
+                 prod("虚构茅台", "酒水", 150000, unit="瓶")]
+        d = tempfile.mkdtemp(); out = os.path.join(d, "catalog.json")
+        g, _ = fake_store(prods)
+        self.assertEqual(B.build(get_json=g, out=out, agent=AG, sleep=lambda s: None), 0)
+        doc = json.load(open(out, encoding="utf-8"))
+        imgs = [i["img"] for i in doc["items"] if i["img"]]
+        self.assertEqual(len(imgs), 2)
+        for u in imgs:
+            self.assertTrue(u.startswith(self.NEW + "/"), u)
+        self.assertNotIn("h1hcs.com", open(out, encoding="utf-8").read())
+        root = tempfile.mkdtemp(); os.makedirs(os.path.join(root, "site"))
+        with open(os.path.join(root, "site", "catalog.json"), "w", encoding="utf-8") as f:
+            f.write(open(out, encoding="utf-8").read())
+        self.assertEqual(secret_scan.scan(root), [])
+
+    def scan_line(self, line, rel="site/catalog.json"):
+        import secret_scan
+        d = tempfile.mkdtemp(); p = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(line)
+        return [n for _r, _i, n in secret_scan.scan(d)]
+
+    def img(self, url):
+        return '{"items":[{"k":"%s","n":"虚构零食","img":"%s"}]}' % ("12345" + "67890", url)
+
+    def test_secret_scan_allows_uuid_on_both_hosts_only(self):
+        for host in (self.NEW, self.OLD):
+            for u in (host + "/api/erp?resource=productImage&productId=pospal_product_%s&w=480&v=1v6t2l" % self.UUID_DIGITS,
+                      host + "/api/erp?resource=pospalImage&productId=%s&w=480&v=abc" % self.UUID_DIGITS):
+                self.assertEqual(self.scan_line(self.img(u)), [], u)
+        tid = "70000" + "01011"
+        for host in (self.NEW, self.OLD):
+            self.assertIn("long_numeric_id", self.scan_line(self.img(host + "/api/erp?resource=productImage&productId=%s&w=480" % tid)), host)
+        for lookalike in ("https://erp.laimalai.com.evil.example/x?productId=%s" % self.UUID_DIGITS,
+                          "https://evil-erp.laimalai.com/x?productId=%s" % self.UUID_DIGITS,
+                          "http://erp.laimalai.com/x?productId=%s" % self.UUID_DIGITS,
+                          "https://example.invalid/x?productId=%s" % self.UUID_DIGITS):
+            self.assertIn("long_numeric_id", self.scan_line(self.img(lookalike)), lookalike)
+
+    def test_pages_accept_both_image_hosts_and_versions_bumped(self):
+        for rel in ("site/app.js", "site/admin.js"):
+            js = self.read(rel)
+            self.assertIn('IMG_HOSTS = ["erp.laimalai.com", "h1hcs.com"]', js, rel)
+        self.assertIn("app.js?v=16", self.read("site/index.html"))
+        self.assertIn("admin.js?v=3", self.read("site/admin.html"))
+
+    def test_repo_catalog_images_loadable_after_next_sync(self):
+        # the committed catalog.json still carries old-host image URLs until the next scheduled sync rewrites them;
+        # the pages therefore keep h1hcs.com in IMG_HOSTS during the transition (checked above).
+        doc = json.load(open(os.path.join(self.SITE, "catalog.json"), encoding="utf-8"))
+        hosts = {i["img"].split("/")[2] for i in doc["items"] if i.get("img")}
+        self.assertTrue(hosts <= {"h1hcs.com", "erp.laimalai.com"}, hosts)

@@ -1,12 +1,12 @@
 """features-1235-v1: in-process read-only catalog sync (logic of catalog_sync.py, made injectable/testable).
 
-Replays the PUBLIC h1hcs.com storefront pagination (GET only, no login, ~0.7s between pages) and keeps only
+Replays the PUBLIC erp.laimalai.com storefront (erp-domain-laimalai-v1: moved from h1hcs.com) pagination (GET only, no login, ~0.7s between pages) and keeps only
 public product fields. Atomic write (tempfile + os.replace); a failing warehouse keeps its previous rows; a
 suspicious shrink (<50% of last) is refused for that warehouse. Never raises out of sync_once()."""
 import json, logging, os, tempfile, time
 from datetime import datetime, timezone, timedelta
 
-BASE = "https://h1hcs.com/api/erp"
+BASE = "https://erp.laimalai.com/api/erp"
 AGENT = ""   # pages-repo: set at run time from the STOREFRONT_AGENT secret (never committed)
 WAREHOUSES = ["KL", "JB"]
 DELAY = 0.7
@@ -99,7 +99,7 @@ def sync_once(path, get_json=None, sleep=time.sleep, now=None, stop=None):
     try:
         get_json = get_json or requests_get_json()
         prev = load(path)
-        out = {"updated_at": None, "source": "h1hcs.com storefront (public)", "warehouses": {}}
+        out = {"updated_at": None, "source": "erp.laimalai.com storefront (public)", "warehouses": {}}
         kept, fresh = [], 0
         for wh in WAREHOUSES:
             prev_items = ((prev or {}).get("warehouses") or {}).get(wh) or []

@@ -12,7 +12,7 @@
   var KB_LAUNCH = !!(tg && typeof tg.initData === "string" && tg.initData === "");
   var CATS = [["cig", "香烟", "🚬"], ["baijiu", "白酒", "🥃"], ["spirits", "洋酒", "🥂"], ["wine", "葡萄酒", "🍷"], ["beer", "啤酒", "🍺"], ["drink", "其他酒水", "🍶"]];
   var MANAGED = {}; CATS.forEach(function (c) { MANAGED[c[0]] = c; });
-  var MAX_BYTES = 4096, IMG_HOSTS = ["h1hcs.com"], PRICE_RX = /^\d{1,5}(\.\d{1,2})?$/, own = Object.prototype.hasOwnProperty;
+  var MAX_BYTES = 4096, IMG_HOSTS = ["erp.laimalai.com", "h1hcs.com"], PRICE_RX = /^\d{1,5}(\.\d{1,2})?$/, own = Object.prototype.hasOwnProperty;
   var S = {cat: "cig", q: "", flt: "all", byKey: {}, packs: {}, packOf: {}, heads: {}, def: {}, rev: null, botRev: null,
            base: {hide: {}, price: {}, ord: {}}, hide: {}, price: {}, ord: {}, ordSt: {}, sheet: null, mode: "list"};
 

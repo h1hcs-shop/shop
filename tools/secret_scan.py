@@ -26,11 +26,11 @@ ALLOW_LINES = [("telegram_link", "site/app.js",
                 re.compile(r'^\s*if \(jump\) \{ try \{ tg\.openTelegramLink\("https://t\.me/" \+ user \+ "\?text=" \+ encodeURIComponent\(summary\(\)\)\); \} catch \(e\) \{\} \}$'))]
 # site/catalog.json, two exact public-data patterns are neutralised before scanning (nothing else is):
 #  1. product codes ("k":"<digits>", max 12) are sha1 prefixes of public product names, not ids;
-#  2. inside an "img" value on https://h1hcs.com/ only, a CANONICAL UUID (8-4-4-4-12 hex) of the public storefront's
+#  2. inside an "img" value on https://erp.laimalai.com/ or https://h1hcs.com/ only, a CANONICAL UUID (8-4-4-4-12 hex) of the public storefront's
 #     product image (productId=pospal_product_<uuid> / productId=<uuid>): its last group can be all digits
 #     (e.g. -855716127872), which long_numeric_id would report. Any other number, in img or anywhere else, is still scanned.
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-_IMG = re.compile(r'"img":"(https://h1hcs\.com/[^"\\]*)"')
+_IMG = re.compile(r'"img":"(https://(?:erp\.laimalai\.com|h1hcs\.com)/[^"\\]*)"')
 SANITIZE = {"site/catalog.json": [
     lambda line: re.sub(r'"k":"\d{1,12}"', '"k":""', line),
     lambda line: _IMG.sub(lambda m: '"img":"%s"' % _UUID.sub("UUID", m.group(1)), line),

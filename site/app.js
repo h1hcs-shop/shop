@@ -21,7 +21,7 @@
   var ENTRY = "🛍 下单入口", PAGE_N = 60;   // tiles rendered per batch; more are appended while scrolling (images lazy)
   // keyboard-button launches carry NO initData; menu-button / inline-button launches do (and cannot use sendData)
   var KB_LAUNCH = !!(tg && typeof tg.initData === "string" && tg.initData === "");
-  var LS = "h1h_shop_cart_v1", MAX_BYTES = 4096, IMG_HOSTS = ["h1hcs.com"], ADDR_MAX = 120, PREFILL_MAX = 900;
+  var LS = "h1h_shop_cart_v1", MAX_BYTES = 4096, IMG_HOSTS = ["erp.laimalai.com", "h1hcs.com"], ADDR_MAX = 120, PREFILL_MAX = 900;
   var PHONE_RX = /^\+?[0-9][0-9 ()\-]{5,22}$/;
   // 货到付款 methods (Kimi 20:49). Codes must match shop_cart.PAY_METHODS; the bot rejects anything else.
   var PAY = [["cash", "现金"], ["tng", "TNG"], ["usdt", "USDT"], ["wechat", "微信"], ["alipay", "支付宝"]];
